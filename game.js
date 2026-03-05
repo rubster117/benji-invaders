@@ -161,7 +161,7 @@ class EnemyFormation {
     this.benjiImage = benjiImage;
     this.enemies = [];
     this.direction = 1; // 1=right, -1=left
-    this.baseSpeed = 0.8;
+    this.baseSpeed = 4.0;
     this.speed = this.baseSpeed;
     this.moveTimer = 0;
     this.moveInterval = 40; // frames between moves
@@ -321,6 +321,50 @@ class EnemyFormation {
   }
 }
 
+class Shield {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.bs = 6; // block size
+    this.cols = 12;
+    this.rows = 6;
+    // Build blocks: notch cut out at bottom-center (rows 4-5, cols 4-7)
+    this.blocks = [];
+    for (let r = 0; r < this.rows; r++) {
+      this.blocks[r] = [];
+      for (let c = 0; c < this.cols; c++) {
+        const isNotch = r >= this.rows - 2 && c >= 4 && c <= 7;
+        this.blocks[r][c] = !isNotch;
+      }
+    }
+  }
+
+  hitTest(bx, by) {
+    const col = Math.floor((bx - this.x) / this.bs);
+    const row = Math.floor((by - this.y) / this.bs);
+    if (col < 0 || col >= this.cols || row < 0 || row >= this.rows) return false;
+    if (this.blocks[row][col]) {
+      this.blocks[row][col] = false;
+      return true;
+    }
+    return false;
+  }
+
+  draw(ctx) {
+    ctx.fillStyle = '#00cc44';
+    ctx.shadowColor = '#00ff66';
+    ctx.shadowBlur = 4;
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        if (this.blocks[r][c]) {
+          ctx.fillRect(this.x + c * this.bs, this.y + r * this.bs, this.bs - 1, this.bs - 1);
+        }
+      }
+    }
+    ctx.shadowBlur = 0;
+  }
+}
+
 class Game {
   constructor() {
     this.canvas = document.getElementById('gameCanvas');
@@ -341,7 +385,7 @@ class Game {
     const img = new Image();
     img.onload = () => { this.benjiImage = img; };
     img.onerror = () => { this.benjiImage = null; };
-    img.src = 'Benji.jpeg';
+    img.src = 'Benji-transparent.png';
   }
 
   _bindInput() {
@@ -359,6 +403,11 @@ class Game {
     this.score = 0;
     this.player = new Player();
     this.formation = new EnemyFormation(this.benjiImage);
+    // 4 shields evenly spaced; each is 72px wide (12 cols × 6px)
+    const shieldW = 12 * 6;
+    const gap = (CANVAS_W - 4 * shieldW) / 5;
+    const shieldY = CANVAS_H - 140;
+    this.shields = [0, 1, 2, 3].map(i => new Shield(gap + i * (shieldW + gap), shieldY));
     this.state = STATE.PLAYING;
   }
 
@@ -378,6 +427,16 @@ class Game {
           e.alive = false;
           e.hitFlash = 8;
           this.score += e.points;
+        }
+      });
+    });
+
+    // Bullets vs shields
+    [...playerBullets, ...enemyBullets].forEach(b => {
+      if (!b.alive) return;
+      this.shields.forEach(s => {
+        if (s.hitTest(b.x, b.y) || s.hitTest(b.x, b.y + b.h)) {
+          b.alive = false;
         }
       });
     });
@@ -606,11 +665,13 @@ class Game {
       this.formation.update();
       this._checkCollisions();
       this.formation.draw(ctx);
+      this.shields.forEach(s => s.draw(ctx));
       this.player.draw(ctx);
       this._drawHUD();
     } else if (this.state === STATE.GAME_OVER) {
       this._drawStars();
       this.formation.draw(ctx);
+      this.shields.forEach(s => s.draw(ctx));
       this.player.draw(ctx);
       this._drawHUD();
       this._drawGameOver();
